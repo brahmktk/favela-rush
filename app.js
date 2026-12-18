@@ -4,18 +4,25 @@ const clamp=(x,l,h)=>Math.max(l,Math.min(h,x)),deg=Math.PI/180;
 const options={course:0,players:2,mode:0,laps:2,difficulty:1,quality:0,layout:0,manual:false,sound:true,music:false,vibration:true,dead:.12,swap:false};
 let record={};try{Object.assign(options,JSON.parse(localStorage.getItem('fr-prefs3')||'{}'));record=JSON.parse(localStorage.getItem('fr-times4')||'{}')}catch{}
 function save(){try{localStorage.setItem('fr-prefs3',JSON.stringify(options));localStorage.setItem('fr-times4',JSON.stringify(record))}catch{}}
-const levels=['KOLAY','NORMAL','ZOR','USTA','EFSANE'];
-const tracks=[0,1,2].map(createTrack);
-if(!tracks[options.course])options.course=0;
-let track=tracks[options.course],mapBusy=false;
-const modeKeys=['race','drift','free'],modes=['SOKAK YARIŞI','DRİFT MÜCADELESİ','SERBEST SÜRÜŞ'];
+const levels=['KOLAY','NORMAL','ZOR','USTA','EFSANE','ZİRVE'];
+const tracks=[0,1,2,3].map(createTrack);
+const modeKeys=['race','drift','free','sprint'];
+const modes=['SOKAK YARIŞI','DRİFT MÜCADELESİ','SERBEST SÜRÜŞ','YOL YARIŞI'];
+// Keep saved mode numbers from 1.3 while grouping the two grid races together.
+const modeOrder=[0,3,1,2];
+const hasRivals=()=>options.mode===0||options.mode===3;
+if(!modeOrder.includes(options.mode))options.mode=0;
+if(!levels[options.difficulty])options.difficulty=1;
+if(![0,1,2].includes(options.course))options.course=0;
+let track=tracks[options.mode===3?3:options.course],mapBusy=false;
 const carColors=[0xffab07,0x16d8f3,0xff3454,0x9350ff,0xaff238,0xffffff];
 const sound=createAudio(),keys=new Set();
 const cameras=[new T.PerspectiveCamera(58,1,.1,920),new T.PerspectiveCamera(58,1,.1,920)];
 let scene,renderer,world,models,fx,hudDraw,game,state='loading',page='',parentPage='',countdown=0;
 let manualCam=[0,0],spin=[],camData=[],physical=[],mapped=[],lastPads=new Map(),prevPadText='',padsNow=[],vibTime=[0,0],activeNav=null;
 let W=0,H=0,quality=1,simTime=0,cumulative=0,perfTime=0,perfFrames=0,clock=0,latest=0;
-let isPlaying=()=>state==='go'||state==='count';
+let spareTime=0;
+const isPlaying=()=>state==='go'||state==='count';
 const two=()=>options.players===2;
 const cut=()=>two()&&options.layout===0;
 function format(sec){
@@ -23,13 +30,35 @@ function format(sec){
   let ms=Math.round(sec*1000);
   return String(Math.floor(ms/60000)).padStart(2,0)+':'+String((ms/1000|0)%60).padStart(2,0)+'.'+String(ms%1000).padStart(3,0)
 }
+function beginQuality(){
+  quality=two()?.86:1;
+  spareTime=perfTime=perfFrames=0;
+  resize();
+}
+function adaptQuality(frameTime){
+  if(options.quality!==0)return;
+  perfTime+=Math.min(frameTime,.1);
+  perfFrames++;
+  if(perfTime<1.05)return;
+  const fps=perfFrames/perfTime;
+  const previous=quality;
+  // Back off quickly on sustained slow frames. Raise resolution only after
+  // several stable windows, so the buffer stays put in a busy corner.
+  spareTime=fps>56?spareTime+perfTime:0;
+  if(fps<45)quality=Math.max(.60,quality-(fps<32?.13:.065));
+  else if(spareTime>5&&quality<1){quality=Math.min(1,quality+.05);spareTime=0}
+  if(previous!==quality)resize();
+  perfTime=perfFrames=0;
+}
 function resize(){
   W=window.innerWidth;H=window.innerHeight;
   const max=[1360*790,960*560,1600*960,2048*1200][options.quality];
   let r=Math.min(devicePixelRatio,Math.sqrt(max/(W*H)))*(options.quality===0?quality:1);
   let w=Math.max(2,Math.round(W*r/2)*2),h=Math.max(2,Math.round(H*r/2)*2);
-  renderer.setSize(w,h,false);
-  hud.width=W*Math.min(1.5,devicePixelRatio);hud.height=H*Math.min(1.5,devicePixelRatio);
+  if(view.width!==w||view.height!==h)renderer.setSize(w,h,false);
+  const pixelScale=Math.min(options.quality===1?1:1.5,devicePixelRatio,Math.sqrt(2100000/(W*H)));
+  const hw=Math.round(W*pixelScale),hh=Math.round(H*pixelScale);
+  if(hud.width!==hw||hud.height!==hh){hud.width=hw;hud.height=hh}
   hud.getContext('2d').setTransform(hud.width/W,0,0,hud.height/H,0,0);
 }
 function mapProjector(t){
@@ -39,7 +68,11 @@ function mapProjector(t){
 function routeSvg(t){
   const sample=mapProjector(t),start=sample(0);let path='';
   for(let j=0;j<t.length;j+=7){const a=sample(j);path+=(j?'L':'M')+Math.round(a.x)+' '+Math.round(a.z)}
-  return '<path d="'+path+'Z" fill="none" stroke="#fff" stroke-width="16" stroke-linejoin="round"/><circle cx="'+start.x+'" cy="'+start.z+'" r="27" fill="var(--route,#d6ff32)" stroke="#10121d" stroke-width="8"/>';
+  const end=sample(t.length);
+  if(t.open)path+='L'+end.x+' '+end.z;
+  else path+='Z';
+  const finish=t.open?'<rect x="'+(end.x-23)+'" y="'+(end.z-23)+'" width="46" height="46" fill="#ff845e" stroke="#10121d" stroke-width="7"/>':'';
+  return '<path d="'+path+'" fill="none" stroke="#fff" stroke-width="16" stroke-linejoin="round"/><circle cx="'+start.x+'" cy="'+start.z+'" r="27" fill="var(--route,#d6ff32)" stroke="#10121d" stroke-width="8"/>'+finish;
 }
 function disposeWorld(){
   models.forEach(m=>m.removeFromParent());
@@ -60,15 +93,24 @@ function loadWorld(){
   $('mini').innerHTML=routeSvg(track);
 }
 const km=t=>(t.length/1000).toFixed(2).replace('.',',')+' KM';
-const recordKey=()=>(track.id?track.id+'-':'')+modeKeys[options.mode]+options.laps;
-function chooseTrack(id){
+const recordKey=()=>['1.4',track.id,modeKeys[options.mode],track.open?1:options.laps].join('-');
+function chooseTrack(id,mode=tracks[id].open?3:options.mode===3?0:options.mode){
   if(mapBusy)return;
-  if(track.id===id){goBack();return}
+  if(track.id===id){
+    options.mode=mode;
+    if(page)goBack();
+    save();refreshHome();return;
+  }
+  const restoreMode=activeNav===$('mode');
   mapBusy=true;selectNav(null);$('modal').hidden=true;
   $('loadMsg').textContent=tracks[id].name+' hazırlanıyor…';$('loading').hidden=false;
   setTimeout(()=>{
-    disposeWorld();options.course=id;track=tracks[id];loadWorld();mapBusy=false;
+    disposeWorld();
+    options.mode=mode;track=tracks[id];
+    if(!track.open)options.course=id;
+    loadWorld();mapBusy=false;
     save();home();
+    if(restoreMode)selectNav($('mode'));
   },35)
 }
 function init(){
@@ -81,7 +123,9 @@ function init(){
 }
 function renderView(camera,x,y,w,h){
   renderer.setViewport(x,y,w,h);renderer.setScissor(x,y,w,h);
-  world(camera);renderer.render(scene,camera)
+  const detail=options.quality===1?.69:options.quality===0?quality:1;
+  world(camera,detail);
+  renderer.render(scene,camera)
 }
 function orient(model,p,d,yaw){
   model.position.set(p.x+d*p.rx,p.y+.019,p.z+d*p.rz);
@@ -89,7 +133,8 @@ function orient(model,p,d,yaw){
   model.rotateY(-yaw)
 }
 function showcase(){
-  let s=[190,83,719][track.id],p=track.sample(s),m=models[0],cam=cameras[0],ar=W/H,phase=clock*.19;
+  let s=[64,83,719,3364][track.id],p=track.sample(s),m=models[0],cam=cameras[0],ar=W/H,phase=clock*.19;
+  m.userData.setDistant(false);
   orient(m,p,0,-.08);
   m.userData.animate(-.23,0,0,0,0,clock,0);
   let dist=(7.16+.12*Math.sin(phase))*(ar<1.76?1.76/ar:1);
@@ -162,7 +207,8 @@ function drawRace(dt){
     for(const car of game.cars){
       const m=models[car.id],pos=m.position;
       const near=(pos.x-cam.position.x)**2+(pos.z-cam.position.z)**2;
-      m.visible=car.id===i||near>9||cam.position.y-pos.y>2.55;
+      m.visible=car.id===i||(near<350*350&&(near>9||cam.position.y-pos.y>2.55));
+      m.userData.setDistant(car.id!==i&&near>(options.quality===1?34:two()?44:56)**2);
     }
     renderView(cam,cut()?i*w:0,two()&&!cut()?(1-i)*h:0,w,h)
   }
@@ -171,6 +217,7 @@ function drawRace(dt){
 function home(){
   if(state==='garage')garageExit();
   state='home';page='';selectNav(null);game=null;quality=1;resize();fx.clear();
+  hud.getContext('2d').clearRect(0,0,W,H);
   $('home').hidden=false;$('modal').hidden=true;$('pauseBtn').hidden=true;
   models.forEach((m,i)=>m.visible=!i);
   sound.update(false);refreshHome();showcase();$('loading').hidden=true;
@@ -178,12 +225,12 @@ function home(){
 function refreshHome(){
   $('oneP').classList.toggle('chosen',!two());$('twoP').classList.toggle('chosen',two());
   $('modeName').textContent=modes[options.mode];
-  $('play').firstChild.nodeValue=['YARIŞA BAŞLA','DRİFTE BAŞLA','SÜRÜŞE BAŞLA'][options.mode];
-  $('level').hidden=options.mode!==0;
+  $('play').firstChild.nodeValue=['YARIŞA BAŞLA','DRİFTE BAŞLA','SÜRÜŞE BAŞLA','YARIŞA BAŞLA'][options.mode];
+  $('level').hidden=!hasRivals();
   $('levelName').textContent=levels[options.difficulty];
   $('trackName').textContent=track.name.toUpperCase();
-  $('courseCount').textContent='0'+(track.id+1)+' / 03';
-  $('courseInfo').textContent=km(track)+'  ·  '+(options.mode===2?'SERBEST':options.laps+' TUR');
+  $('courseCount').textContent=track.open?'YOL YARIŞI':'PİST 0'+(track.id+1)+' / 03';
+  $('courseInfo').textContent=km(track)+'  ·  '+(track.open?'A → B':options.mode===2?'SERBEST':options.laps+' TUR');
   $('bindings').innerHTML='<span><b>P1</b>　'+binding(0)+'</span>'+(two()?'<span><b class="p2">P2</b>　'+binding(1)+'</span>':'');
   $('volume').setAttribute('href',options.sound?'#speakers':'#muted')
 }
@@ -191,9 +238,10 @@ function start(){
   if(mapBusy)return;
   if(state==='garage')garageExit();
   sound.init();save();keys.clear();page='';selectNav(null);
-  fitCar(0);fitCar(1);
   $('home').hidden=$('modal').hidden=true;$('pauseBtn').hidden=false;
-  game=createRace(track,options.players,options.laps,modeKeys[options.mode],options.difficulty);
+  game=createRace(track,options.players,options.laps,modeKeys[options.mode],options.difficulty,options.cars);
+  for(const car of game.cars)fitCar(car.id,car);
+  beginQuality();
   camData=[];spin=models.map(()=>0);physical=[];fx.clear();vibTime=[0,0];
   models.forEach((m,i)=>{m.visible=i<game.cars.length;m.userData.fxHit=0});
   state='count';countdown=3;simTime=cumulative=0;perfFrames=perfTime=0;latest=performance.now();
@@ -233,21 +281,21 @@ function openDialog(name,focus){
   const yn=x=>x?'AÇIK':'KAPALI';
   let html='';
   if(name==='tracks'){
-    const types=['TEKNİK','YÜKSEK HIZ','AKICI'],colors=['#d6ff32','#5de8ff','#ff976c'];
-    const notes=['Dar sokaklar ve keskin saç tokası virajları','Uzun düzlükler ve gaz kesmeden dönülen virajlar','Dağ geçitleri ve ritmik S virajları'];
+    const types=['ŞEHİR','SAHİL','DAĞ','YOL YARIŞI'],colors=['#d6ff32','#5de8ff','#ffae76','#caa6ff'];
+    const notes=['Geniş yokuşlar ve birbirine bağlanan sokak virajları','Hızlı sahil düzlükleri ve kıvrılan koy yolları','Dağ geçitleri ve ritmik S virajları','Zirveyi aş ve göl kıyısındaki finişe ilk ulaş'];
     html='<h2>PİST SEÇ</h2><div class="tiles">'+tracks.map((t,i)=>
-      '<button id="pick'+i+'" class="tile '+(i===track.id?'picked':'')+'" style="--route:'+colors[i]+'"><div><b>0'+(i+1)+'</b>'+types[i]+'</div><svg viewBox="-285 -285 570 570">'+routeSvg(t)+'</svg><strong>'+t.name.toUpperCase()+'</strong><small>'+km(t)+'</small><p>'+notes[i]+'</p></button>').join('')+'</div>'+action('back','GERİ');
+      '<button id="pick'+i+'" class="tile '+(i===track.id?'picked':'')+'" style="--route:'+colors[i]+'"><div><b>'+(t.open?'A → B':'0'+(i+1))+'</b>'+types[i]+'</div><svg viewBox="-285 -285 570 570">'+routeSvg(t)+'</svg><strong>'+t.name.toUpperCase()+'</strong><small>'+km(t)+(t.open?' · TEK ETAP':' · PİST')+'</small><p>'+notes[i]+'</p></button>').join('')+'</div>'+action('back','GERİ');
     focus='pick'+track.id;
   }else if(name==='help'){
     html='<h2>KONTROLLER</h2><table><tr><th>HAREKET</th><th>P1</th><th>P2</th><th>XBOX</th></tr>';
     for(let r of [['Gaz','W','↑','RT'],['Fren / geri','S','↓','LT'],['Direksiyon','A · D','← · →','Sol analog'],['El freni','Boşluk','Sağ Shift','A'],['Nitro','Sol Shift','O','LB'],['Kamera','C','K','B'],['Arkaya bak','V','L','RB'],['Aracı düzelt','R','P','View'],['Vites − / +','Q · E','J · I','X · Y'],['Duraklat','Esc','Esc','Menu']]){
       html+='<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
     }
-    html+='</table><p>Kolu tanıtmak için herhangi bir tuşuna bas. İki kişilik oyunda tek kol varsayılan olarak P2’ye atanır.</p><p><b>Drift</b> için 60–90 km/sa hızla viraja gir. Gaz ve el frenini basılı tutarken viraja doğru çevir. Dönüşü daraltmak için direksiyonu biraz daha kır. Çıkışta el frenini bırak, gazı hafiflet ve kısa bir kontra ver. Sert çarpışmalarda seri silinir.</p><p><b>Nitro</b> için viraj çıkışında aracı düzelt, gazla birlikte nitro tuşunu basılı tut. Depo zamanla dolar. Drift yaparak daha hızlı doldurabilirsin.</p>'+action('back','GERİ')
+    html+='</table><p>Kolu tanıtmak için herhangi bir tuşuna bas. İki kişilik oyunda tek kol varsayılan olarak P2’ye atanır.</p><p><b>Drift</b> için 60–90 km/sa hızla viraja gir. Gaz ve el frenini basılı tutarken viraja doğru çevir. Dönüşü daraltmak için direksiyonu biraz daha kır. Çıkışta el frenini bırakıp direksiyonu ortala. Kısa bir kontra da verebilirsin. Sert çarpışmalarda seri silinir.</p><p><b>Nitro</b> için viraj çıkışında aracı düzelt, gazla birlikte nitro tuşunu basılı tut. Depo zamanla dolar. Drift yaparak daha hızlı doldurabilirsin.</p>'+action('back','GERİ')
   }else if(name==='settings'){
     html='<h2>AYARLAR</h2>'+
-      (state==='home'&&options.mode!==2?row('laps','Tur sayısı',options.laps+' TUR'):'')+
-      (state==='home'&&options.mode===0?row('difficulty','Rakiplerin zorluğu',levels[options.difficulty]):'')+
+      (state==='home'&&!track.open&&options.mode!==2?row('laps','Tur sayısı',options.laps+' TUR'):'')+
+      (state==='home'&&hasRivals()?row('difficulty','Rakiplerin zorluğu',levels[options.difficulty]):'')+
       row('quality','Görüntü kalitesi',['OTOMATİK','PERFORMANS','DENGELİ','YÜKSEK'][options.quality])+
       (two()?row('layout','Bölünmüş ekran',cut()?'YAN YANA':'ALT ALTA')+row('swap','Tek kol ataması',options.swap?'P1':'P2'):'')+
       row('manual','Vites',options.manual?'MANUEL':'OTOMATİK')+
@@ -260,20 +308,29 @@ function openDialog(name,focus){
     let order=game.cars.slice().sort((a,b)=>a.place-b.place);
     let winner=order[0],metric=record[recordKey()];
     let title=winner.id<options.players?(two()?winner.name+' KAZANDI':'KAZANDIN!'):'YARIŞ BİTTİ';
-    html='<h2>'+title+'</h2><table><tr><th>SIRA</th><th>SÜRÜCÜ</th><th>SÜRE</th><th>DRİFT</th></tr>';
-    for(let c of order)html+='<tr class="'+(c.id>=options.players?'':c.id?'friend':'you')+'"><td>'+c.place+'</td><td>'+c.name+'</td><td>'+(c.finished?format(c.time):'+'+Math.ceil(track.length*options.laps-c.s)+' m')+'</td><td>'+c.driftScore+'</td></tr>';
-    html+='</table><p>'+options.laps+' turluk kişisel rekor　'+(options.mode===1?metric+' puan':format(metric))+'</p>'+action('restart','TEKRAR YARIŞ')+row('quit','Ana menü','›')
+    html='<h2>'+title+'</h2><table class="standings"><tr><th>SIRA</th><th>SÜRÜCÜ</th><th>ARAÇ</th><th>SÜRE</th><th>DRİFT</th></tr>';
+    for(const c of order){
+      const style=c.persona<0?'':'<small>'+driverStyles[c.persona]+'</small>';
+      const result=c.finished?format(c.time):'+'+Math.ceil(game.distance-c.s)+' m';
+      html+='<tr class="'+(c.id>=options.players?'':c.id?'friend':'you')+'"><td>'+c.place+'</td><td>'+c.name+style+'</td><td>'+c.spec.name+'</td><td>'+result+'</td><td>'+c.driftScore+'</td></tr>';
+    }
+    const label=track.open?'Etap rekoru':options.laps+' turluk kişisel rekor';
+    html+='</table><p>'+label+'　'+(options.mode===1?metric+' puan':format(metric))+'</p>'+action('restart','TEKRAR YARIŞ')+row('quit','Ana menü','›')
   }
   dlg.innerHTML=html;
-  const actions={pick0:()=>chooseTrack(0),pick1:()=>chooseTrack(1),pick2:()=>chooseTrack(2),back:goBack,resume,restart:start,guide:()=>openDialog('help'),config:()=>openDialog('settings'),quit:home};
+  const actions={pick0:()=>chooseTrack(0),pick1:()=>chooseTrack(1),pick2:()=>chooseTrack(2),pick3:()=>chooseTrack(3),back:goBack,resume,restart:start,guide:()=>openDialog('help'),config:()=>openDialog('settings'),quit:home};
   for(let b of dlg.querySelectorAll('button'))b.onclick=()=>{sound.click();if(actions[b.id])actions[b.id]();else change(b.id,1)};
   if(focus)selectNav($(focus))
 }
 function change(k,d){
-  if(k==='mode'){options.mode=(options.mode+3+d)%3}
+  if(k==='mode'){
+    const mode=modeOrder[(modeOrder.indexOf(options.mode)+d+modeOrder.length)%modeOrder.length];
+    chooseTrack(mode===3?3:options.course,mode);
+    return;
+  }
   else if(k==='laps'){options.laps=1+(options.laps-1+d+5)%5}
   else if(k==='difficulty'){options.difficulty=(options.difficulty+levels.length+d)%levels.length}
-  else if(k==='quality'){options.quality=(options.quality+4+d)%4;quality=1;resize()}
+  else if(k==='quality'){options.quality=(options.quality+4+d)%4;beginQuality()}
   else if(k==='layout'){options.layout=1-options.layout}
   else if(k==='dead'){let v=[.06,.09,.12,.16,.2,.25];options.dead=v[(v.indexOf(options.dead)+d+v.length)%v.length]}
   else if(k==='sounds'||k==='audio')options.sound=!options.sound;
@@ -401,9 +458,12 @@ function loop(now){
   requestAnimationFrame(loop);
   let raw=Math.max(0,(now-latest)/1000),dt=Math.min(.1,raw);latest=now;clock+=dt;
   poll();
-  if(page){sound.update(false);return}
+  if(page||mapBusy){sound.update(false);return}
   if(state==='garage'){garageDraw(dt);return}
-  if(state==='home'){showcase();sound.update(false);return}
+  if(state==='home'){
+    showcase();
+    sound.update(false);return
+  }
   if(!isPlaying())return;
   physical=Array.from({length:options.players},(_,i)=>input(i));
   const prev=countdown;
@@ -416,17 +476,8 @@ function loop(now){
     for(let i=0;i<options.players;i++)rumble(i,game.cars[i])
   }
   sound.update(true,game.cars,options.players);drawRace(dt);
-  if(game.cars.slice(0,options.players).every(c=>c.finished)){finish();return}
-  if(!options.quality){
-    perfTime+=Math.min(raw,.25);perfFrames++;
-    if(perfTime>2.3){
-      let avg=perfFrames/perfTime,q=quality;
-      if(avg<40)quality=Math.max(.62,quality-.105);
-      else if(avg>57&&quality<1)quality=Math.min(1,quality+.04);
-      if(q!==quality)resize();
-      perfTime=perfFrames=0
-    }
-  }
+  if(game.cars[0].finished&&(!two()||game.cars[1].finished)){finish();return}
+  adaptQuality(raw);
 }
 Promise.all([document.fonts.load('900 60px BCond','FAVELA İŞ'),document.fonts.load('700 20px BCond','RİO'),document.fonts.load('800 18px Barlow','ÜÇ'),document.fonts.load('600 16px Barlow','Şehir')]).then(init).catch(err=>{
   console.error(err);$('loadMsg').textContent='3B görüntü başlatılamadı. Edge veya Chrome’da donanım hızlandırmayı açıp tekrar dene. '+err.message

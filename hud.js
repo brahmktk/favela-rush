@@ -4,7 +4,19 @@ function makeHud(el,track){
   for(let s=0;s<track.length;s+=4){
     let p=project(s);if(s)path.lineTo(p.x,p.z);else path.moveTo(p.x,p.z)
   }
-  path.closePath();
+  const finish=project(track.length);
+  if(track.open)path.lineTo(finish.x,finish.z);
+  else path.closePath();
+  // A route contains hundreds of segments. Rasterize the static base once.
+  const base=document.createElement('canvas');
+  base.width=base.height=432;
+  const route=base.getContext('2d');
+  route.translate(216,216);
+  route.scale(.8,.8);
+  route.lineJoin='round';route.lineCap='round';
+  route.lineWidth=29;route.strokeStyle='#0a0c19b8';route.stroke(path);
+  route.strokeStyle='#ffffffd9';route.lineWidth=13;route.stroke(path);
+  const mapPosition=s=>project(track.open?Math.min(track.length,Math.max(0,s)):s);
   function shadow(blur=6){
     g.shadowColor=blur?'#08091a99':'transparent';g.shadowBlur=blur;g.shadowOffsetY=blur>0?2:0
   }
@@ -22,35 +34,72 @@ function makeHud(el,track){
   function map(c,x,y,r,accent){
     g.save();g.translate(x,y);g.scale(r/540,r/540);
     g.lineJoin='round';g.lineCap='round';
-    g.lineWidth=29;g.strokeStyle='#0a0c19b8';g.stroke(path);
-    g.strokeStyle='#ffffffd9';g.lineWidth=13;g.stroke(path);
-    g.beginPath();let p=project(c.s);
-    g.moveTo(p.x,p.z);for(let j=4;j<(track.id?290:170);j+=7){let q=project(c.s+j);g.lineTo(q.x,q.z)}
+    g.drawImage(base,-270,-270,540,540);
+    g.beginPath();let p=mapPosition(c.s);
+    const visible=track.open?Math.min(300,track.length-c.s):260;
+    g.moveTo(p.x,p.z);
+    for(let j=4;j<visible;j+=9){
+      const q=mapPosition(c.s+j);
+      g.lineTo(q.x,q.z);
+    }
     g.lineWidth=15;g.strokeStyle=accent;g.stroke();
-    g.fillStyle=dark;g.fillRect(start.x-11,start.z-11,22,22);g.fillStyle=cream;g.fillRect(start.x-11,start.z-11,11,11);g.fillRect(start.x,start.z,11,11);
+    if(track.open)dot(start.x,start.z,15,lime);
+    g.fillStyle=dark;g.fillRect(finish.x-18,finish.z-18,36,36);
+    g.fillStyle=cream;g.fillRect(finish.x-18,finish.z-18,18,18);g.fillRect(finish.x,finish.z,18,18);
     for(let i=game.cars.length-1;i>=0;i--){
       let o=game.cars[i];if(c===o)continue;
-      let a=project(o.s);dot(a.x,a.z,i<options.players?20:13,i<options.players?(i?cyan:lime):'#ff674e')
+      let a=mapPosition(o.s);dot(a.x,a.z,i<options.players?20:13,i<options.players?(i?cyan:lime):'#ff674e')
     }
     g.translate(p.x,p.z);g.rotate(Math.atan2(p.tz,p.tx)+c.yaw);
     g.beginPath();g.moveTo(37,0);g.lineTo(-21,-24);g.lineTo(-10,0);g.lineTo(-21,24);g.closePath();
     g.fillStyle=accent;g.fill();g.strokeStyle=dark;g.lineWidth=7;g.stroke();g.restore()
   }
   function warning(c,x,y){
+    if(c.gear<0||c.finished||c.speed<13)return;
     let d=0,k=0;
-    for(let i=10;i<Math.min(112,c.speed*2.5+25);i+=4){
-      let b=track.sample(c.s+i).k;
-      if(Math.abs(b)>.021){d=i;k=b;break}
+    const ahead=Math.min(track.open?track.length-c.s:140,c.speed*2.6+18);
+    const cornerLimit=Math.max(.0068,13*c.spec.grip/(c.speed*c.speed));
+    for(let i=9;i<ahead;i+=5){
+      const bend=track.sample(c.s+i).k;
+      if(Math.abs(bend)>cornerLimit){d=i;k=bend;break}
     }
-    if(!d||c.gear<0||c.finished||c.speed<8)return;
-    for(let i=d;i<d+25;i+=5){let b=track.sample(c.s+i).k;if(Math.abs(b)>Math.abs(k))k=b}
-    let speed=Math.sqrt(13/Math.abs(k)),hot=c.speed>speed*1.14;
+    if(!d)return;
+    for(let i=d+5;i<d+35;i+=5){
+      const b=track.sample(c.s+i).k;
+      if(Math.abs(b)>Math.abs(k))k=b;
+    }
+    const hot=c.speed*c.speed*Math.abs(k)>20*c.spec.grip;
     g.save();g.translate(x,y);let color=hot?'#ff694b':'#ffda48';
     plate(-58,-20,112,41,'#0c1022cd');
     plate(-58,-20,42,41,color);g.save();g.translate(-34,0);g.scale(Math.sign(k),1);
     g.beginPath();g.moveTo(-8,11);g.lineTo(-8,0);g.quadraticCurveTo(-8,-5,-2,-5);g.lineTo(9,-5);g.moveTo(2,-12);g.lineTo(9,-5);g.lineTo(2,2);g.lineWidth=4;g.strokeStyle=dark;g.stroke();g.restore();
     text(d<=14?'ŞİMDİ':Math.round(d/5)*5+' m',19,7,20,cream,'center',1);
     g.restore()
+  }
+  // Compact overhead radar for the blind spots in each player's own view.
+  function proximity(c,x,y,accent){
+    if(c.finished||countdown>0||game.cars.length<2)return;
+    let active=false;
+    for(const other of game.cars){
+      if(other===c||other.finished)continue;
+      const ds=game.signedDistance(other.s-c.s);
+      if(ds< -18||ds>9)continue;
+      if(!active){
+        g.save();g.translate(x,y);active=true;
+        plate(-54,-34,102,91,'#090e21ab',.06);
+        g.fillStyle='#ffffff36';
+        g.fillRect(-1,-29,2,78);
+        g.fillRect(-45,-1,90,2);
+        g.fillStyle=accent;g.fillRect(-5,-9,10,18);
+      }
+      const offset=other.d-c.d;
+      g.save();
+      g.translate(clamp(offset*4.7,-44,44),-ds*2.64);g.rotate(other.yaw);
+      g.fillStyle=Math.abs(ds)<4.8&&Math.abs(offset)<3.6?'#ff674e':other.id<options.players?(other.id?cyan:lime):cream;
+      g.fillRect(-4,-7,8,14);
+      g.restore();
+    }
+    if(active)g.restore();
   }
   function pane(i,x,y,width,height){
     const c=game.cars[i],accent=i?cyan:lime,wide=width/height>2.48;
@@ -86,7 +135,12 @@ function makeHud(el,track){
       text('/ '+game.cars.length,xx+117,yy+27,22,'#e5deec','center',2,true)
     }
     shadow(5);
-    text(options.mode===2?'SERBEST':'TUR  '+c.lap+' / '+options.laps,w-m,yy+20,22,accent,'right',1);
+    if(track.open){
+      const left=Math.ceil(clamp(track.length-c.s,0,track.length));
+      text(left?left+' m  KALDI':'FİNİŞ',w-m,yy+20,22,accent,'right',1);
+      g.fillStyle='#0c102299';g.fillRect(w-m-159,yy+62,159,5);
+      g.fillStyle=accent;g.fillRect(w-m-159,yy+62,159*(1-left/track.length),5);
+    }else text(options.mode===2?'SERBEST':'TUR  '+c.lap+' / '+options.laps,w-m,yy+20,22,accent,'right',1);
     text(format(c.time),w-m,yy+52,32,cream,'right',2,true);
     if(options.mode===1||c.driftScore>0)text('DRİFT  '+c.driftScore,xx+3,yy+62,18,cream,'left',1);
     if(c.lastLap&&c.time-c._lapStart<3&&!c.finished)text('SON TUR  '+format(c.lastLap),w-m,yy+77,16,accent,'right',1);
@@ -102,6 +156,7 @@ function makeHud(el,track){
     }
     let size=wide?128:two()?139:160;
     map(c,m+size/2,h-m-size/2,size,accent);
+    proximity(c,w/2-16,h-m-58,accent);
     shadow(5);text(track.district(Math.max(0,c.s)),m+size/2,h-m-size-8,18,cream,'center',2,true);shadow(0);
     let u=w-m,v=h-m-19;
     g.save();g.translate(u,v);g.transform(1,0,-.15,1,0,0);

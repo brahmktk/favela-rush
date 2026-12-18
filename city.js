@@ -1,7 +1,8 @@
 // Morro streetscape. Generated once from a seed, batched by block, with a shared
 // facade atlas. World-space light and local occlusion are baked into the vertices.
 function buildCity(scene, track) {
-  const beach=track.id===1,mountain=track.id===2,extra=beach||mountain;
+  const beach=track.id===1,mountain=track.id===2||track.open,extra=beach||mountain;
+  const {roadStart,roadEnd}=track;
   let seed=2284;
   function rnd() { seed=(Math.imul(1664525,seed)+1013904223)>>>0; return seed/4294967296 }
   const range=(a,b)=>a+rnd()*(b-a), pick=a=>a[Math.floor(rnd()*a.length)], TAU=Math.PI*2;
@@ -12,7 +13,7 @@ function buildCity(scene, track) {
   const paint=['#ef9664','#ebc887','#5cbabb','#f6b836','#e1715e','#e5dece','#7ebbac','#dc7695',
     '#cb7551','#80b4cd','#dba972','#dbdf86','#e68d47','#e6cab6','#b5694b','#bca3c6'];
   const cloth=['#ec4839','#19a99b','#fcc630','#e9efdf','#1981bd','#f074ac','#fec257'];
-  const districts=beach?['POSTO NOVE','IPANEMA','ARPOADOR','COPACABANA','LEME']:mountain?['VALE VERDE','PEDRA ALTA','CASCATA','SERRA AZUL','LAGOA']:['VILA SOL','SANTA LUZIA','MIRANTE','MORRO AZUL','BEIRA-MAR'];
+  const districts=track.zones;
   const districtColors=['#e86929','#bc3342','#116e63','#087ab5','#2a6269'];
   const paintMix=[[0,1,3,4,5,8,11,12,14],[4,6,7,8,12,13,14,15],[0,1,2,5,11,12,14],[2,5,6,8,9,9,13,15],[0,1,2,3,5,6,8,12]];
   const area=s=>Math.max(0,districts.indexOf(track.district?.(s)));
@@ -335,15 +336,15 @@ function buildCity(scene, track) {
   // Bake the near skyline and leaf silhouettes down to a strip lightmap in
   // road coordinates. No shadow cameras, resolution stays constant up the hill.
   const shadeCanvas=document.createElement('canvas');shadeCanvas.width=128;shadeCanvas.height=8192;
-  const shadowWidth=extra?13:10;
-  const shade=shadeCanvas.getContext('2d'),scaleS=shadeCanvas.height/track.length,scaleD=shadeCanvas.width/(shadowWidth*2);
+  const shadowWidth=extra?13:11;
+  const shade=shadeCanvas.getContext('2d'),scaleS=shadeCanvas.height/(roadEnd-roadStart),scaleD=shadeCanvas.width/(shadowWidth*2);
   const cast=(p,s,v)=>{
     const h=v[1]-p.y,x=v[0]-p.x+h*.99,z=v[2]-p.z+h*.74;
-    return [(shadowWidth+x*p.rx+z*p.rz)*scaleD,(s+x*p.tx+z*p.tz)*scaleS]
+    return [(shadowWidth+x*p.rx+z*p.rz)*scaleD,(s-roadStart+x*p.tx+z*p.tz)*scaleS]
   };
   function blot(points){
     const base=points[0][1];
-    for(let k=base>shadeCanvas.height-112?-1:0;k<=(base<112?1:0);k++){
+    for(let k=!track.open&&base>shadeCanvas.height-112?-1:0;k<=(!track.open&&base<112?1:0);k++){
       shade.beginPath();
       for(let i=0;i<points.length;i++){
         let p=points[i];shade.lineTo(p[0],p[1]+k*shadeCanvas.height)
@@ -1124,7 +1125,7 @@ function buildCity(scene, track) {
   }
   function highlands(){
     const L=track.length;
-    const villages=[48,L*.19,L*.438,L*.618,L*.819,L*.96];
+    const villages=track.open?[-8,L*.204,L*.487,L*.756,L-52,L+62]:[48,L*.19,L*.438,L*.618,L*.819,L*.96];
     function town(s){return villages.some(d=>Math.abs(s-d)<62)}
     for(const center of villages){
       for(let j=-3;j<=3;j++){
@@ -1135,12 +1136,12 @@ function buildCity(scene, track) {
       }
     }
     for(const side of [-1,1]){
-      for(let s=16;s<L;){
+      for(let s=roadStart+16;s<roadEnd;){
         const p=track.sample(s),len=range(39,103);
         if(town(s)||town(s+len*.56)||p.vista===side||rnd()<.25){s+=24;continue}
-        rockFace(s,side,len);s+=len+range(14,53)
+        rockFace(s,side,track.open?Math.min(roadEnd-s,len):len);s+=len+range(14,53)
       }
-      for(let s=7;s<L;s+=range(5.1,10.8)){
+      for(let s=roadStart+7;s<roadEnd;s+=range(5.1,10.8)){
         const p=track.sample(s),valley=p.vista===side;
         if((valley&&rnd()<.68)||(town(s)&&!valley)||s<10&&side===-1)continue;
         const gap=range(4.2,10.8),[x,z]=behind(p,side,gap),y=track.ground(x,z)-.54;
@@ -1150,7 +1151,7 @@ function buildCity(scene, track) {
         else conifer(0,0,0,h);
         treeShade(p,s,0,h*.65,0,h*.18)
       }
-      for(let s=4;s<L;s+=range(3.1,7.9)){
+      for(let s=roadStart+4;s<roadEnd;s+=range(3.1,7.9)){
         const p=track.sample(s),sideDrop=p.vista===side;
         if(town(s)&&rnd()<.49)continue;
         const gap=range(2.65,4.7);
@@ -1158,7 +1159,7 @@ function buildCity(scene, track) {
         const green=pick([0x7d9d42,0xbd8e37,0x998551,0x3a6e45,0x599246,0x5f8448]);
         for(let j=0;j<3;j++)outcrop(j-1,.15,.32,range(.68,sideDrop?1.24:1.91),j===1&&rnd()<.28?0x9c8370:green);
       }
-      for(let s=0;s<L;s+=5){
+      for(let s=roadStart;s<roadEnd;s+=5){
         const p=track.sample(s),q=track.sample(s+5);
         if(p.vista!==side&&Math.sin(s*.055)>.52)continue;
         roadside(p,side,1.5);
@@ -1168,7 +1169,7 @@ function buildCity(scene, track) {
       }
     }
     // Distant pine groves trail off down the slopes and leave the lake open.
-    for(let s=0;s<L;s+=range(4.1,8.3)){
+    for(let s=roadStart;s<roadEnd;s+=range(4.1,8.3)){
       const p=track.sample(s);
       for(let side of [-1,1])for(let i=0;i<3;i++){
         const gap=range(12.6,26)+16.4*i,[x,z]=behind(p,side,gap),y=track.ground(x,z)-.53;
@@ -1177,10 +1178,24 @@ function buildCity(scene, track) {
         conifer(0,0,0,range(7,18),false)
       }
     }
-    const spans=[138,.64*L];
+    const spans=track.open?[248,.43*L,L-360]:[138,.64*L];
     for(const s of spans)railroadBridge(s);
     for(const s of [.241*L,.79*L])skyLine(s);
-    for(let s=71;s<L;s+=152)directionSign(s,track.sample(s).vista===1?-1:1)
+    for(let s=71;s<L-10;s+=152)directionSign(s,track.sample(s).vista===1?-1:1)
+    if(track.open){
+      // Flags lead into the finish and continue into the deceleration zone.
+      for(let i=-8;i<=5;i++){
+        if(!i)continue;
+        const p=track.sample(L+i*12);
+        for(const side of [-1,1]){
+          roadside(p,side,1.08);
+          tube(point(0,-.25,0),point(0,5.17,0),.065,0x303549,4);
+          const fabric=i%2?0x54f4d7:0xff6b36;
+          quad(point(0,1.77,0),point(.21,2.14,1.39),point(.08,5.04,1.18),point(0,5.13,0),fabric);
+          quad(point(.21,2.14,1.39),point(.1,2.21,1.75),point(0,5.02,1.54),point(.08,5.04,1.18),0xfff5df)
+        }
+      }
+    }
   }
   if(beach)shoreline();
   else if(mountain)highlands();
@@ -1194,30 +1209,32 @@ function buildCity(scene, track) {
     group.add(new THREE.Mesh(g,mat))
   }
   blocks.clear();batch=null;
-  const shadeGeo=new THREE.BufferGeometry(),pp=[],uv=[],indices=[];
-  // Match the two road halves exactly. A single quad across both lanes can
-  // clip through the tarmac at a steep hairpin.
-  for(let s=0;s<=track.length;s++){
-    const p=track.sample(s);
-    const id=pp.length/3;
-    const h=half(p);
-    const offsets=[[0,.032],[-h,.032],[h,.032],[-h-.14,.19],[-h-2.25,.19],[h+.14,.19],[h+2.25,.19]];
-    for(const [d,y] of offsets){
-      pp.push(p.x+p.rx*d,p.y+y,p.z+p.rz*d);
-      uv.push((shadowWidth+d)/(2*shadowWidth),1-s/track.length)
-    }
-    if(id)for(let [a,b] of [[0,1],[0,2],[3,4],[5,6]])indices.push(id+a-7,id+b-7,id+b,id+a-7,id+b,id+a)
-  }
-  shadeGeo.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));
-  shadeGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  shadeGeo.setIndex(indices);
   const shadeTexture=new THREE.CanvasTexture(shadeCanvas);
   const shadeMat=new THREE.MeshBasicMaterial({map:shadeTexture,side:THREE.DoubleSide,transparent:true,opacity:.34,depthWrite:false,forceSinglePass:true});
-  const shadeMesh=new THREE.Mesh(shadeGeo,shadeMat);shadeMesh.renderOrder=-5;scene.add(shadeMesh);
-  return function cityCull(camera){
+  // Cull the lightmap by section like the road itself. Each view used to
+  // submit the full circuit's shadow mesh even for one short visible bend.
+  for(let start=roadStart;start<roadEnd;start+=156){
+    const end=Math.min(start+156,roadEnd);
+    const shadeGeo=new THREE.BufferGeometry(),pp=[],uv=[],indices=[];
+    for(let s=start;s<=end;s++){
+      const p=track.sample(s),id=pp.length/3,h=half(p);
+      // Match the two road halves to prevent clipping on slopes.
+      const offsets=[[0,.032],[-h,.032],[h,.032],[-h-.14,.19],[-h-2.25,.19],[h+.14,.19],[h+2.25,.19]];
+      for(const [d,y] of offsets){
+        pp.push(p.x+p.rx*d,p.y+y,p.z+p.rz*d);
+        uv.push((shadowWidth+d)/(2*shadowWidth),1-(s-roadStart)/(roadEnd-roadStart))
+      }
+      if(id)for(let [a,b] of [[0,1],[0,2],[3,4],[5,6]])indices.push(id+a-7,id+b-7,id+b,id+a-7,id+b,id+a)
+    }
+    shadeGeo.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));
+    shadeGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    shadeGeo.setIndex(indices);shadeGeo.computeBoundingSphere();
+    const mesh=new THREE.Mesh(shadeGeo,shadeMat);mesh.renderOrder=-5;group.add(mesh);
+  }
+  return function cityCull(camera,range){
     for(const mesh of group.children){
       const sphere=mesh.geometry.boundingSphere;
-      mesh.visible=sphere.center.distanceToSquared(camera.position)<(260+sphere.radius)**2
+      mesh.visible=sphere.center.distanceToSquared(camera.position)<(range+sphere.radius)**2
     }
   }
 }

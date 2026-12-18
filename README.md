@@ -1,8 +1,14 @@
-# Favela Rush 1.3
+# Favela Rush 1.4
 
-**[Tarayıcıda oyna](https://brahmktk.github.io/favela-rush/)**
+Tek başına veya aynı bilgisayarda iki kişi oyna. Üç pistte turlu yarış, drift ve serbest sürüş var. **Pist seç → Serra Livre** ile 4,03 km’lik bir yol yarışına çık. Zirveyi aş ve göl kıyısındaki finişe ulaş. İki kişilik modda ilk bitirenin süresi sabitlenir, diğer sürücü finişe kadar devam eder.
 
-Rio sokaklarında, sahilde ve dağ yollarında altı araçla yarış. Tek başına oynayabilir veya ekranı bir arkadaşınla paylaşabilirsin. İki kişilik yarışlar aynı bilgisayarda oynanır.
+## Bu sürümde
+
+- **Sürüş** · İstemsiz kaymayı toplamak için direksiyonu ortala. Gazı bırakmadan da toparlayabilirsin. Drift için viraja dönerken el frenini kullan. Çıkışta el frenini bırakıp direksiyonu düzelt.
+- **Pistler** · Morro Alto genişledi. Costa Turbo’da hızlı düzlükleri koy virajları ve yokuşlar bağlıyor. Serra Azul’un virajları ve eğimleri korundu.
+- **Rakipler** · Efsane’nin üstüne Zirve eklendi. Rakipler yaklaşan virajlara, komşu araçlara ve sürüş tarzlarına göre fren, sollama ve nitro kararları verir. Yakınındaki rakipleri ekrandaki küçük radardan takip edebilirsin.
+- **Garaj** · Her oyuncu ayrı bir otomobil seçer. Rush GT dengeli, Sol RS en yüksek hıza erişir, Pulso R virajlarda tutunur. Selva XR çevik, Maré V8 kalkışta güçlü. Aero S hız ve tutuşu birleştirir ama hızlanması daha uzun sürer.
+- **Görüntü** · Otomatik ayar, kare hızı düştüğünde çözünürlüğü azaltır. Özellikle bölünmüş ekranda takılma yaşarsan Ayarlar → Görüntü kalitesi → Performans seçeneğini dene.
 
 ## Kontroller
 
@@ -13,6 +19,8 @@ Rio sokaklarında, sahilde ve dağ yollarında altı araçla yarış. Tek başı
 | El freni | Boşluk | Sağ Shift | A |
 | Nitro | Sol Shift | O | LB |
 | Kamera | C | K | B |
+| Arkaya bak | V | L | RB |
+| Manuel vites − / + | Q / E | J / I | X / Y |
 | Aracı düzelt | R | P | View |
 | Duraklat | Esc | Esc | Menu |
 
@@ -34,13 +42,14 @@ Geliştirme sırasında yerel sunucu kullanmak istersen klasörde `python -m htt
 | `cars.js` | Araç gövdeleri, jantlar ve spoiler modelleri |
 | `track.js` | Pist şekli, yükseklik, yol genişliği |
 | `city.js` ve `world.js` | Binalar, doğa, yol ve gökyüzü |
-| `physics.js` | Araç fiziği, drift, nitro ve rakiplerin kararları |
+| `physics.js` | Araç özellikleri, sürüş fiziği, drift, nitro ve yarış sıralaması |
+| `rivals.js` | Rakiplerin viraj, sollama, savunma ve nitro kararları |
 | `hud.js` | Hız göstergesi, mini harita ve yarış bilgileri |
 | `effects.js` ve `sound.js` | Görsel efektler ve sesler |
 
 ## Test ve çevrimdışı sürüm
 
-- `node smoke.cjs` JavaScript sözdizimini, dosya bağlantılarını, üç pistin yol verilerini ve iki oyuncunun gaz ve nitro durumlarını kontrol eder. Görüntüyü ve oyun kolunu ayrıca tarayıcıda dene.
+- `node smoke.cjs` JavaScript sözdizimini, dosya bağlantılarını, dört rotanın yol verilerini, iki oyuncunun gaz ve nitro durumlarını, etap finişini ve altı aracın drift sonrası toparlanmasını kontrol eder. Görüntüyü ve oyun kolunu ayrıca tarayıcıda dene.
 - `python build.py` oyunu tek dosyada toplar. Python 3 ile oluşturulan `dist/Favela Rush.html` dosyasını internet olmadan da açabilirsin.
 
 ## Dahil edilen bileşenler

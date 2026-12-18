@@ -1,7 +1,7 @@
 // A car is owned by its driver. The same instance moves between the workshop and the race.
 const finishes=[0xffab07,0xff5921,0xff244a,0xff61b0,0x9250ff,0x235aff,0x16d8f3,0x07c28c,0xb7ec26,0xffffff,0x9098af,0x202337];
 const parts=[
-  ['body','Model',['Rush GT','Sol RS','Pulso R','Selva XR','Maré V8']],
+  ['body','Model',carSpecs.map(spec=>spec.name)],
   ['paint','Renk',['Mango','Turuncu','Kırmızı','Pembe','Mor','Mavi','Turkuaz','Nane','Limon','Beyaz','Gümüş','Gece']],
   ['rims','Jant',['Çift kollu','Bronz','Beş kollu','Türbin','Grafit','Aero']],
   ['wing','Spoiler',['Fabrika','Kanatsız','Dudak','GT','Çift katlı']],
@@ -19,14 +19,16 @@ function garageInit(){
     }
     return config
   });
-  fitCar(0);fitCar(1);
+  fitCar(0);
+  if(two())fitCar(1);
   $('gBack').onclick=home;$('gPlay').onclick=start;
   window.addEventListener('resize',()=>{garageDirty=true})
 }
-function fitCar(i){
-  const cfg=i<options.players?options.cars[i]:null;
-  const hex=cfg?finishes[cfg.paint]:carColors[i];
-  const spec=cfg?[cfg.body,cfg.rims,cfg.wing,cfg.tint].join('-'):'default';
+function fitCar(i,driver){
+  const rival=driver&&i>=options.players;
+  const cfg=rival?{body:driver.model,rims:driver.model,wing:0,tint:1}:options.cars[i];
+  const hex=rival?carColors[1+driver.persona]:finishes[cfg.paint];
+  const spec=[cfg.body,cfg.rims,cfg.wing,cfg.tint].join('-');
   const old=models[i],parent=old.parent;
   if(old.userData.spec!==spec){
     old.userData.dispose();
@@ -93,13 +95,13 @@ function garageOpen(){
   sound.init();sound.update(false);keys.clear();selectNav(null);page='';state='garage';
   $('home').hidden=true;$('garage').hidden=false;
   $('gCourse').textContent=track.name.toUpperCase();
-  $('gInfo').textContent=km(track)+'　/　'+(options.mode===0?levels[options.difficulty]:modes[options.mode]);
+  $('gInfo').textContent=km(track)+'　/　'+(hasRivals()?levels[options.difficulty]:modes[options.mode]);
   $('gPlay').firstElementChild.textContent=$('play').firstChild.nodeValue;
   $('bays').classList.toggle('solo',!two());$('bays').innerHTML='';
   for(let i=0;i<options.players;i++){
     if(!bays[i])bays[i]=makeBay(i);
     fitCar(i);selection[i]=0;
-    const car=models[i];car.position.set(0,.025,0);car.visible=true;
+    const car=models[i];car.position.set(0,.025,0);car.visible=true;car.userData.setDistant(false);
     bays[i].stage.add(car);
     const bay=document.createElement('div');bay.className='bay p'+(i+1);bay.id='bay'+i;
     const ico=k=>'<svg><use href="#'+k+'"/></svg>';
@@ -109,7 +111,8 @@ function garageOpen(){
       if(j===1)inside='<div class="swatches">'+finishes.map((v,k)=>'<button class="swatch" data-color="'+k+'" aria-label="'+names[k]+'" title="'+names[k]+'" style="--chip:#'+v.toString(16).padStart(6,'0')+'"></button>').join('')+'</div>';
       return '<div data-j="'+j+'" class="gRow '+(j===0?'gModel':j===1?'gColor':'')+'">'+(j?name:'')+inside+'</div>';
     };
-    bay.innerHTML='<div class="stage" id="stage'+i+'"><div class="bayTag"><b>P'+(i+1)+'</b><span></span></div><div class="dragTip">↔　DÖNDÜRMEK İÇİN SÜRÜKLE</div></div><div class="gRows">'+parts.map(row).join('')+'</div>';
+    const stats='<div class="gStats" aria-live="polite"></div>';
+    bay.innerHTML='<div class="stage" id="stage'+i+'"><div class="bayTag"><b>P'+(i+1)+'</b><span></span></div><div class="dragTip">↔　DÖNDÜRMEK İÇİN SÜRÜKLE</div></div><div class="gRows">'+row(parts[0],0)+stats+parts.slice(1).map((part,j)=>row(part,j+1)).join('')+'</div>';
     $('bays').appendChild(bay);
     bay.querySelector('.gRows').onclick=e=>{
       const r=e.target.closest('.gRow'),btn=e.target.closest('button');
@@ -133,6 +136,17 @@ function garageOpen(){
 }
 function highlight(i){
   const bay=$('bay'+i),config=options.cars[i];
+  const car=carSpecs[config.body];
+  const stats=bay.querySelector('.gStats');
+  if(stats.dataset.model!==String(config.body)){
+    stats.dataset.model=config.body;
+    const meter=(label,multiplier)=>{
+      const percent=Math.round((multiplier-.8)*330);
+      return '<div><span>'+label+'</span><i><b style="width:'+percent+'%"></b></i></div>';
+    };
+    stats.innerHTML='<strong>'+car.role+'</strong><div><span>Son hız</span><b>'+Math.round(193.75*car.speed)+' km/sa</b></div>'+
+      meter('Kalkış',car.power)+meter('Yol tutuşu',car.grip)+meter('Çeviklik',car.agility);
+  }
   bay.querySelectorAll('.gRow').forEach((r,j)=>{
     const [key,label,names]=parts[j],v=config[key];
     r.classList.toggle('active',selection[i]===j);

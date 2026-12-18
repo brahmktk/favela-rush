@@ -13,19 +13,25 @@ function createCar(color, index=0, config=null) {
     const n=config?.[name];
     return Number.isInteger(n)&&n>=0&&n<=max?n:fallback;
   };
-  const model=option('body',4,index>=2&&index<=5?index-1:0);
+  const model=option('body',5,index>=2&&index<=5?index-1:0);
   const rims=option('rims',5),wing=option('wing',4),tint=option('tint',3);
   const rimStyle=config?rims+1:model+1;
-  const rival=model!==0, wedge=model===1, tourer=model===2, hatch=model===3, fastback=model===4;
-  const accent=[dark,0xffedce,0x09efff,0xeaffef,0xed2438][model];
-  const livery=[dark,0x151825,0x221130,0x151c29,0x2446a3][model];
-  const team=['FAVELA','SOL','PULSO','SELVA','MARÉ'][model];
+  const rival=model!==0, wedge=model===1, tourer=model===2, hatch=model===3, fastback=model===4, aero=model===5;
+  const accent=[dark,0xffedce,0x09efff,0xeaffef,0xed2438,0x36f8da][model];
+  const livery=[dark,0x151825,0x221130,0x151c29,0x2446a3,0x101525][model];
+  const team=['FAVELA','SOL','PULSO','SELVA','MARÉ','AERO'][model];
   const paneTint=[0,0x080b13,0x236791,0x9d4920][tint];
   // Applied during batching so doors, apertures, glass and trim stay flush.
   // Track and wheelbase stay invariant, so the footprint is unchanged.
   let molding=false;
   function shellPoint([x,y,z]){
     const t=Math.max(0,y-.867), nose=Math.max(0,-z-1.8), tail=Math.max(0,z-1.8);
+    if(aero){
+      // A low glass canopy, broad rear haunches and a long splitter.
+      const canopy=Math.max(0,y-.92);
+      const width=1+.065*Math.min(1,Math.abs(z))-.36*canopy;
+      return [x*width,y-.27*canopy-.34*nose*y,z-.33*canopy-.14*nose];
+    }
     if(wedge) return [x*(1+.058*Math.max(0,1-t*2)),y-.25*t-nose*.255*y,z-.66*t-.045*Math.max(0,1-Math.abs(z))*y];
     if(tourer)return [x*(1+.09*t),y+.15*t,z+(z>.5?.22:-.07)*t*Math.min(1,Math.max(0,(2-z)*3))];
     if(hatch){
@@ -190,13 +196,14 @@ function createCar(color, index=0, config=null) {
   for(let z of [front,rear])for(let sign of [-1,1]) {
     let pivot=new T.Group(),wheel=shared[wheelKey].clone();
     wheel.scale.x=sign;
-    pivot.position.set(sign*(wedge?.895:fastback&&z>0?.875:.848),.344,z);pivot.add(wheel);root.add(pivot);wheels.push({pivot,wheel,z});
+    pivot.position.set(sign*(aero?.906:wedge?.895:fastback&&z>0?.875:.848),.344,z);pivot.add(wheel);root.add(pivot);wheels.push({pivot,wheel,z});
     box(trim,0xe64228,.92*sign,.36,z+.165,.043,.178,.077);
     box(trim,0x171520,sign*.749,.425,z,.078,.69,.827);
   }
   molding=rival;
   function stripe(i,s,z,roof=false){
     const base=i===7&&!roof?shade(light,1.17):light;
+    if(aero)return roof||i===1?livery:i===2?accent:base;
     if(wedge)return roof||i===5&&z>1.7?livery:i===3?accent:base;
     if(tourer)return s===1&&(i===2||i===3)?accent:z<-.73&&i<5?livery:base;
     if(hatch)return roof||i===4&&z<-.88?livery:i===3?accent:base;
@@ -493,7 +500,15 @@ function createCar(color, index=0, config=null) {
   for(let x of [-.36,-.181,0,.181,.36])box(trim,0x363744,x,.157,2.273,.026,.134,.147,-x*.63,-.18);
   for(let s of [-1,1]){
     panel(trim,matte,[[.229,.792],[.806,.8],[.8,.659],[.732,.62],[.346,.621]],2.266,s);
-    if(wedge){
+    if(aero){
+      // Split tail lamps, heat vents and end fences on the diffuser.
+      for(let j=0;j<2;j++){
+        const h=.828-.097*j;
+        panel(brakeMat,0xff223b,[[.19,h-.073],[.81,h],[.81,h-.056],[.28,h-.112]],2.279,s);
+      }
+      for(let j=0;j<4;j++)box(trim,carbon,s*.625,.331+.06*j,2.279,.308,.025,.03);
+      box(paint,accent,s*.832,.14,2.19,.033,.21,.305,-s*.17,-.22);
+    }else if(wedge){
       // Thin uninterrupted ribbon and diagonal returns.
       panel(brakeMat,0xff2235,[[0,.813],[.813,.813],[.81,.759],[0,.778]],2.274,s);
       panel(brakeMat,0xff1831,[[.697,.759],[.81,.759],[.625,.66],[.506,.66]],2.274,s);
@@ -555,11 +570,28 @@ function createCar(color, index=0, config=null) {
     face(paint,light,[[s*.968,1.139,1.915],[s*.968,1.171,1.899],[s*.968,1.193,2.15],[s*.968,1.161,2.122]]);
     box(trim,carbon,s*.954,1.153,2.049,.036,.083,.331,0,-.108);
   }
+  if(aero){
+    for(let side of [-1,1]){
+      const base=side*.7;
+      // Flying buttresses run from the roof back to the engine cover.
+      face(paint,light,[[side*.649,1.288,.49],[side*.678,1.319,.72],[side*.85,.992,1.96],[base,.967,1.372]]);
+      face(trim,livery,[[side*.644,1.29,.49],[base,.97,1.37],[side*.77,.979,1.83],[side*.618,1.308,.69]]);
+      panel(trim,matte,[[.12,.29],[.85,.32],[.79,.17],[.38,.15]],-2.29,side);
+      box(trim,carbon,side*.635,.116,-2.26,.644,.038,.22);
+      box(paint,accent,side*.64,.124,-2.363,.632,.025,.026);
+      // Keep the intake behind the race number, ahead of the rear arch.
+      box(trim,matte,side*.946,.389,.703,.042,.282,.332,0,.12,-side*.15);
+      for(let n=0;n<3;n++)box(trim,carbon,side*.976,.308+n*.079,.691,.018,.024,.24);
+    }
+    box(trim,matte,0,1.364,.54,.377,.13,.56,0,.045);
+    box(glow,0x263754,0,1.364,.252,.348,.081,.018);
+    for(let j=0;j<6;j++)box(trim,carbon,0,1.165-.045*j,1.14+.104*j,.908,.036,.102,0,.26);
+  }
   if(wing){
     // Aftermarket parts use final shell coordinates. On the hatch the
     // uprights are bolted to the roof edge instead of the short boot.
     molding=false;
-    const deck=[.954,.928,.98,1.525,1.03][model];
+    const deck=[.954,.928,.98,1.525,1.03,.943][model];
     const mount=hatch?1.38:2.015;
     const carbonEdge=0x393e4e;
     if(wing===2){
@@ -600,6 +632,15 @@ function createCar(color, index=0, config=null) {
       }
     }
     molding=rival;
+  }else if(aero){
+    molding=false;
+    for(let side of [-1,1]){
+      box(trim,carbon,side*.605,1.09,2.02,.045,.315,.15,0,.23);
+      box(trim,livery,side*1.01,1.24,2.04,.038,.192,.36,0,-.18);
+    }
+    box(trim,matte,0,1.25,2.055,2.026,.052,.318,0,-.18);
+    box(paint,accent,0,1.28,2.212,2.026,.025,.034);
+    molding=true;
   }else if(wedge){
     box(paint,light,0,.959,2.166,1.776,.073,.203,0,-.289);
     box(trim,dark,0,1.012,2.237,1.802,.041,.153,0,-.28);
@@ -701,6 +742,53 @@ function createCar(color, index=0, config=null) {
     }
   }
   flush(jets,0);jets.position.copy(burst.position);body.add(jets);jets.visible=false;
+  // Beyond the nearby pack the car is only a few dozen pixels across.
+  // Keep its real roof, paint and silhouette in one low-cost draw call.
+  const closeParts=root.children.filter(part=>part!==shadow);
+  const distant=new T.Group();
+  const simple=shared.farMaterial||(shared.farMaterial=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
+  molding=rival;
+  for(let sign of [-1,1]){
+    for(let i=2;i<sections.length+1;i+=2){
+      const a=sections[i-2],b=sections[Math.min(i,sections.length-1)];
+      const top=p=>[p[1]*sign,p[2],p[0]];
+      const low=p=>[p[1]*sign,.145,p[0]];
+      face(simple,shade(light,.74),[top(a),top(b),low(b),low(a)]);
+      face(simple,light,[top(a),[0,a[3],a[0]],[0,b[3],b[0]],top(b)]);
+    }
+    for(let i=1;i<cabin.length;i++){
+      const a=cabin[i-1],b=cabin[i];
+      const pane=i<=2||i>=7;
+      face(simple,pane?0x233146:light,[roof(a,sign,0),roof(b,sign,0),roof(b,sign,1),roof(a,sign,1)]);
+      face(simple,0x192536,[roof(a,sign,1),roof(b,sign,1),[sign*.84,.878,b[0]],[sign*.84,.874,a[0]]]);
+    }
+    for(let z of [front,rear])box(simple,matte,sign*.877,.34,z,.19,.67,.65);
+    box(simple,0xff203d,sign*.53,.758,2.27,.613,.089,.028);
+    box(simple,matte,sign*.79,.11,1.56,.295,.22,.668);
+    box(simple,0xfff4da,sign*.52,.56,-2.253,.49,.092,.036);
+  }
+  for(const p of [sections[0],sections[sections.length-1]]){
+    face(simple,shade(light,.76),[[-p[1],.14,p[0]],[p[1],.14,p[0]],[p[1],p[2],p[0]],[-p[1],p[2],p[0]]]);
+  }
+  // Preserve high-contrast cues even when the car is a few pixels tall.
+  box(simple,matte,0,.767,2.248,1.702,.224,.016);
+  box(simple,matte,0,.32,2.248,.882,.324,.024);
+  box(simple,carbon,0,.175,2.249,1.765,.152,.023);
+  box(simple,0xdeedff,0,.39,2.273,.466,.137,.01);
+  if(wing>=3||(!wing&&(tourer||aero||!rival))){
+    const h=tourer?1.458:1.26;
+    box(simple,matte,0,h,2.061,1.97,.074,.25);
+    for(let side of [-1,1])box(simple,matte,side*.59,(h+.91)/2,2.058,.076,h-.91,.094);
+  }
+  flush(distant,0);
+  molding=false;
+  distant.visible=false;
+  root.add(distant);
+  root.userData.setDistant=far=>{
+    if(distant.visible===far)return;
+    distant.visible=far;
+    for(const part of closeParts)part.visible=!far;
+  };
   // Dynamic paint masks preserve vinyl, decals, window tint and baked AO.
   // Updating a swatch requires no new buffers, materials or draw calls.
   let disposed=false;
